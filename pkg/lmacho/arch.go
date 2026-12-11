@@ -88,15 +88,13 @@ func sortAndUpdateArches(arches []*FatArch, magic uint32) error {
 }
 
 func hasDuplicatesErr[T Object](arches []T) error {
-	seenArches := make(map[uint64]bool, len(arches))
-	for _, a := range arches {
-		seenArch := (uint64(a.CPU()) << 32) | uint64(a.SubCPU())
-		if o, k := seenArches[seenArch]; o || k {
-			return fmt.Errorf("duplicate architecture %s", a.CPUString())
+	for i, a := range arches {
+		for _, b := range arches[:i] {
+			if SameArch(a.CPU(), a.SubCPU(), b.CPU(), b.SubCPU()) {
+				return fmt.Errorf("duplicate architecture %s", a.CPUString())
+			}
 		}
-		seenArches[seenArch] = true
 	}
-
 	return nil
 }
 
@@ -115,9 +113,8 @@ func validateHideARM64Objects[T Object](objects []T, hideARM64 bool) error {
 func checkMaxAlignBit[T Object](arches []T) error {
 	for _, a := range arches {
 		if a.Align() > AlignBitMax {
-			return fmt.Errorf("align (2^%d) too large of fat file (cputype (%d) cpusubtype (%d)) (maximum 2^%d)", a.Align(), a.CPU(), a.SubCPU()^MaskSubCpuType, AlignBitMax)
+			return fmt.Errorf("align (2^%d) too large of fat file (cputype (%d) cpusubtype (%d)) (maximum 2^%d)", a.Align(), a.CPU(), a.SubCPU()&^MaskSubCpuType, AlignBitMax)
 		}
-
 	}
 	return nil
 }

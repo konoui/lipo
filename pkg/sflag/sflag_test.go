@@ -235,7 +235,7 @@ func TestFlagSet_Parse(t *testing.T) {
 	t.Run("flex string stop after flag(-output)", func(t *testing.T) {
 		args := []string{
 			"-verify_arch", "x86_64", "arm64",
-			"-output", "stop-archs", "-input1",
+			"-output", "stop-archs", "input1",
 		}
 
 		f := sflag.NewFlagSet("test")
@@ -246,7 +246,7 @@ func TestFlagSet_Parse(t *testing.T) {
 		}
 		eq(t, "stop-archs", out.Get())
 		equal(t, []string{"x86_64", "arm64"}, archs.Get())
-		equal(t, []string{"-input1"}, f.Args())
+		equal(t, []string{"input1"}, f.Args())
 	})
 
 	t.Run("must call parse before group lookup", func(t *testing.T) {
@@ -278,7 +278,7 @@ func TestFlagSet_ParseError(t *testing.T) {
 				"-output", "output1",
 				"-replace", "x86_64",
 			},
-			errMsg: "the -replace flag requires 2 values at least",
+			errMsg: "the -replace flag requires 2 values but 1 given",
 		},
 		{
 			name: "-replace without args",
@@ -287,7 +287,7 @@ func TestFlagSet_ParseError(t *testing.T) {
 				"-replace", "x86_64",
 				"-output", "output2",
 			},
-			errMsg: "the -replace flag requires 2 values at least",
+			errMsg: "the -replace flag requires 2 values but 1 given",
 		},
 		{
 			name: "-output without an arg",
@@ -296,7 +296,7 @@ func TestFlagSet_ParseError(t *testing.T) {
 				"-replace", "x86_64", "target1",
 				"-output",
 			},
-			errMsg: "the -output flag requires one value at least",
+			errMsg: "the -output flag requires a value",
 		},
 		{
 			name: "-thin without arg. -output should not regard as a value for -thin",
@@ -305,7 +305,7 @@ func TestFlagSet_ParseError(t *testing.T) {
 				"-thin",
 				"-output", "out",
 			},
-			errMsg: "the -thin flag requires one value at least",
+			errMsg: "the -thin flag requires a value",
 		},
 		{
 			name: "-verify_arch without arg",
@@ -313,7 +313,7 @@ func TestFlagSet_ParseError(t *testing.T) {
 				"path/to/in1",
 				"-verify_arch",
 			},
-			errMsg: "the -verify_arch flag requires one value at least",
+			errMsg: "the -verify_arch flag requires a value",
 		},
 		{
 			name: "-verify_arch without arg",
@@ -321,7 +321,7 @@ func TestFlagSet_ParseError(t *testing.T) {
 				"path/to/in1",
 				"-verify_arch",
 			},
-			errMsg: "the -verify_arch flag requires one value at least",
+			errMsg: "the -verify_arch flag requires a value",
 		},
 		{
 			name: "dup flag",
@@ -349,6 +349,61 @@ func TestFlagSet_ParseError(t *testing.T) {
 				"-output", "test",
 			},
 			errMsg: "create: [replace] are undefined\nreplace: [create] are undefined",
+		},
+		{
+			name: "-replace without values",
+			args: []string{
+				"path/to/in1",
+				"-output", "out",
+				"-replace",
+			},
+			errMsg: "the -replace flag requires 2 values",
+		},
+		{
+			name: "-segalign with one of two values. the number of given values is reported",
+			args: []string{
+				"path/to/in1",
+				"-create",
+				"-segalign", "x86_64",
+				"-output", "out",
+			},
+			errMsg: "the -segalign flag requires 2 values but 1 given",
+		},
+		{
+			name: "unknown flag",
+			args: []string{
+				"path/to/in1",
+				"-create",
+				"-output", "out",
+				"-h",
+			},
+			errMsg: "unknown flag: -h",
+		},
+		{
+			name: "unknown flag with double hyphens",
+			args: []string{
+				"path/to/in1",
+				"--create",
+				"-output", "out",
+			},
+			errMsg: "unknown flag: --create",
+		},
+		{
+			name: "a single hyphen is an unknown flag",
+			args: []string{
+				"-",
+				"-create",
+				"-output", "out",
+			},
+			errMsg: "unknown flag: -",
+		},
+		{
+			name: "no group flag is specified. the error is a single line",
+			args: []string{
+				"path/to/in1",
+				"-output", "out",
+			},
+			errMsg: "one of -create, -thin, -extract, -extract_family, -remove, -replace, -archs, -verify_arch must be specified",
 		},
 	}
 	for _, tt := range tests {

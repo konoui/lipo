@@ -3,16 +3,12 @@ package sflag
 import (
 	"errors"
 	"fmt"
-)
-
-const (
-	fmtRequireOneValueAtLeast = "the -%s flag requires one value at least"
-	fmtRequireMoreValues      = "the -%s flag requires %d values at least"
+	"strings"
 )
 
 func (f *FlagSet) Parse(args []string) error {
 	if f.parsed {
-		return errors.New("Prase() has already been called")
+		return errors.New("Parse() has already been called")
 	}
 	f.args = args
 	newArgs := []string{}
@@ -41,6 +37,9 @@ func (f *FlagSet) parse() (isFlag bool, _ error) {
 
 	flag, ok := f.isFlagName(f.args[0])
 	if !ok {
+		if strings.HasPrefix(f.args[0], "-") {
+			return false, fmt.Errorf("unknown flag: %s", f.args[0])
+		}
 		return false, nil
 	}
 
@@ -66,19 +65,13 @@ func (f *FlagSet) parse() (isFlag bool, _ error) {
 
 	// limited-cap case, consume num of remaining caps
 	cap := value.cap()
-	for i := 0; i < cap; i++ {
+	for i := range cap {
 		if len(f.args) == 0 {
-			if cap == 1 {
-				return false, fmt.Errorf(fmtRequireOneValueAtLeast, flag.Name)
-			}
-			return false, fmt.Errorf(fmtRequireMoreValues, flag.Name, cap)
+			return false, missingValueError(flag.Name, cap, i)
 		}
 
 		if _, ok := f.isFlagName(f.args[0]); ok {
-			if cap == 1 {
-				return false, fmt.Errorf(fmtRequireOneValueAtLeast, flag.Name)
-			}
-			return false, fmt.Errorf(fmtRequireMoreValues, flag.Name, cap)
+			return false, missingValueError(flag.Name, cap, i)
 		}
 
 		v := f.consumeArg()
@@ -107,7 +100,17 @@ func (f *FlagSet) parse() (isFlag bool, _ error) {
 	}
 	// limited cap case
 	return true, nil
+}
 
+func missingValueError(name string, want, given int) error {
+	switch {
+	case given > 0:
+		return fmt.Errorf("the -%s flag requires %d values but %d given", name, want, given)
+	case want == 1:
+		return fmt.Errorf("the -%s flag requires a value", name)
+	default:
+		return fmt.Errorf("the -%s flag requires %d values", name, want)
+	}
 }
 
 // isFlagName returns a Flag and True if `s` is registered.

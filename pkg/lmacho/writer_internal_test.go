@@ -1,6 +1,7 @@
 package lmacho
 
 import (
+	"cmp"
 	"debug/macho"
 	"io"
 	"strings"
@@ -8,16 +9,17 @@ import (
 )
 
 type fakeObject struct {
-	name string
-	cpu  Cpu
-	sub  SubCpu
-	size uint64
+	name  string
+	cpu   Cpu
+	sub   SubCpu
+	size  uint64
+	align uint32 // 12 if zero
 }
 
 func (f *fakeObject) CPU() Cpu                          { return f.cpu }
 func (f *fakeObject) SubCPU() SubCpu                    { return f.sub }
 func (f *fakeObject) Size() uint64                      { return f.size }
-func (f *fakeObject) Align() uint32                     { return 12 }
+func (f *fakeObject) Align() uint32                     { return cmp.Or(f.align, 12) }
 func (f *fakeObject) Type() macho.Type                  { return macho.TypeExec }
 func (f *fakeObject) CPUString() string                 { return ToCpuString(f.cpu, f.sub) }
 func (f *fakeObject) Name() string                      { return f.name }
@@ -74,4 +76,23 @@ func TestSortAndUpdateArches_Fat32OffsetLimit(t *testing.T) {
 			t.Fatalf("want an error for the size of huge_arm64, got: %v", err)
 		}
 	})
+}
+
+func TestCheckMaxAlignBit_Message(t *testing.T) {
+	err := checkMaxAlignBit([]*fakeObject{{cpu: TypeArm64, sub: SubTypeArm64All, align: 16}})
+	want := "align (2^16) too large of fat file (cputype (16777228) cpusubtype (0)) (maximum 2^15)"
+	if err == nil || err.Error() != want {
+		t.Errorf("\nwant: %s\ngot:  %v", want, err)
+	}
+}
+
+// the capability bits of cpusubtype are ignored to find the same architectures
+func TestHasDuplicatesErr_IgnoreCapabilityBits(t *testing.T) {
+	err := hasDuplicatesErr([]*fakeObject{
+		{cpu: TypeX86_64, sub: SubTypeX86_64All},
+		{cpu: TypeX86_64, sub: SubTypeX86_64All | SubTypeLib64},
+	})
+	if err == nil {
+		t.Fatal("want a duplicate error but got nil")
+	}
 }

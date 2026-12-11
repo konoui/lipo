@@ -1,9 +1,11 @@
 package sflag
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -61,26 +63,21 @@ func (g *Group) AddDescription(s string) *Group {
 	return g
 }
 
+// lookupByType returns flags of the type. The flag of the group name comes first.
 func (g *Group) lookupByType(typ FlagType) []*Flag {
-	keys, i := make([]string, len(g.types)), 0
-	for k := range g.types {
-		keys[i] = k
-		i++
-	}
-	sort.SliceStable(keys, func(i, j int) bool {
-		if g.Name == keys[i] {
-			return true
+	names := slices.SortedFunc(maps.Keys(g.types), func(a, b string) int {
+		switch g.Name {
+		case a:
+			return -1
+		case b:
+			return 1
 		}
-		if g.Name == keys[j] {
-			return false
-		}
-		return keys[i] > keys[j]
+		return strings.Compare(a, b)
 	})
 
 	flags := []*Flag{}
-	for _, name := range keys {
-		ft := g.types[name]
-		if ft == typ {
+	for _, name := range names {
+		if g.types[name] == typ {
 			flags = append(flags, g.lookup(name))
 		}
 	}
@@ -117,7 +114,11 @@ func (g *Group) nonGroupFlagNames() []string {
 func LookupGroup(groups ...*Group) (*Group, error) {
 	found := []*Group{}
 	errs := []error{}
+	names := []string{}
 	for _, group := range groups {
+		if group.lookup(group.Name) != nil {
+			names = append(names, "-"+group.Name)
+		}
 		if !group.flagSet.parsed {
 			return nil, fmt.Errorf("must call FlagSet.Parse() before LookupGroup()")
 		}
@@ -129,36 +130,29 @@ func LookupGroup(groups ...*Group) (*Group, error) {
 	}
 
 	if len(found) == 0 {
-		if selected := selectError(errs); len(selected) > 0 {
-			return nil, errors.Join(selected...)
+		// report errors of the groups whose flag of the group name is specified
+		errs = slices.DeleteFunc(errs, func(err error) bool { return errors.Is(err, errGroupNotSpecified) })
+		if len(errs) > 0 {
+			return nil, errors.Join(errs...)
 		}
-		return nil, errors.Join(errors.New("please check the usage of the command. found no flag group"), errors.Join(errs...))
+		return nil, fmt.Errorf("one of %s must be specified", strings.Join(names, ", "))
 	}
 	if len(found) > 1 {
-		return groups[0], fmt.Errorf("found multiple flag groups: %v", found)
+		return nil, fmt.Errorf("found multiple flag groups: %v", found)
 	}
 	return found[0], nil
 }
 
-const fmtUniqueNotFound = "%s: -%s is not specified"
 const fmtRequiredNotFound = "%s: -%s is required"
 const fmtUndefinedFound = "%s: %v are undefined"
 
-// selectError selects errors that have unique flag
-func selectError(errors []error) []error {
-	selected := []error{}
-	for _, e := range errors {
-		if !strings.HasSuffix(e.Error(), "is not specified") {
-			selected = append(selected, e)
-		}
-	}
-	return selected
-}
+// errGroupNotSpecified means the flag of the group name is not specified
+var errGroupNotSpecified = errors.New("the group is not specified")
 
 func (g *Group) validate() error {
 	hasUnique := g.lookup(g.Name) != nil
 	if hasUnique && !g.seen(g.Name) {
-		return fmt.Errorf(fmtUniqueNotFound, g.Name, g.Name)
+		return fmt.Errorf("%s: %w", g.Name, errGroupNotSpecified)
 	}
 
 	flags := g.lookupByType(TypeRequired)
@@ -198,12 +192,11 @@ func (g *Group) Usage() string {
 	}
 
 	// sort by flag type
-	sort.Slice(flags, func(i, j int) bool {
-		iv, jv := g.types[flags[i].Name], g.types[flags[j].Name]
-		if iv == jv {
-			return flags[i].Name < flags[j].Name
-		}
-		return iv < jv
+	slices.SortFunc(flags, func(a, b *Flag) int {
+		return cmp.Or(
+			cmp.Compare(g.types[a.Name], g.types[b.Name]),
+			strings.Compare(a.Name, b.Name),
+		)
 	})
 
 	for _, flag := range flags {

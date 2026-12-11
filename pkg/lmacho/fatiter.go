@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"math"
 )
 
 type FatIter struct {
@@ -24,10 +25,7 @@ func NewFatIter(r io.ReaderAt) (*FatIter, error) {
 	}
 
 	if ff.Magic != macho.MagicFat && ff.Magic != MagicFat64 {
-		var buf [4]byte
-		binary.BigEndian.PutUint32(buf[:], ff.Magic)
-		leMagic := binary.LittleEndian.Uint32(buf[:])
-		if leMagic == macho.Magic32 || leMagic == macho.Magic64 {
+		if _, ok := ReadMachHeader(r); ok {
 			return nil, ErrThin
 		}
 		return nil, &FormatError{errors.New("invalid magic number")}
@@ -48,15 +46,16 @@ func NewFatIter(r io.ReaderAt) (*FatIter, error) {
 func (r *FatIter) Next() iter.Seq2[*FatArch, error] {
 	return func(yield func(*FatArch, error) bool) {
 		nextNArch := uint32(1)
-		firstObjectOffset := uint64(0)
+		// the smallest offset of the arches in fat_arch list
+		firstObjectOffset := uint64(math.MaxUint64)
 		for {
 			fa, err := r.next(nextNArch, firstObjectOffset)
 			if errors.Is(err, io.EOF) {
 				return
 			}
 
-			if nextNArch == 1 && err == nil {
-				firstObjectOffset = fa.Offset()
+			if nextNArch <= r.FatHeader.NArch && err == nil {
+				firstObjectOffset = min(firstObjectOffset, fa.Offset())
 			}
 			nextNArch++
 
@@ -86,7 +85,7 @@ func (r *FatIter) next(nextNArch uint32, firstObjectOffset uint64) (*FatArch, er
 		return fa, nil
 	}
 
-	// for hidden
+	// hidden arches reside between the fat_arch list and the first object
 	if nextFatArchHdrOffset+FatArchHeaderSize(magic) > firstObjectOffset {
 		return nil, io.EOF
 	}
@@ -96,8 +95,8 @@ func (r *FatIter) next(nextNArch uint32, firstObjectOffset uint64) (*FatArch, er
 		return nil, fmt.Errorf("hideARM64: %w", err)
 	}
 
+	// the list of hidden arches ends at a non-arm64 entry as apple lipo does
 	if fa.CPU() != TypeArm64 {
-		// TODO handle error
 		return nil, io.EOF
 	}
 
@@ -122,7 +121,6 @@ func load(magic uint32, body io.ReaderAt, header io.Reader, hidden bool) (*FatAr
 	}
 
 	return fa, nil
-
 }
 
 func readFatArchHeader(r io.Reader, magic uint32) (*FatArchHeader, error) {

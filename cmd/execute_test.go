@@ -44,6 +44,12 @@ func TestExecute(t *testing.T) {
 			wantExitCode: 1,
 		},
 		{
+			name:         "unknown flag",
+			args:         []string{"in", "-info", "-h"},
+			wantErrMsg:   "unknown flag: -h",
+			wantExitCode: 1,
+		},
+		{
 			name:         "create but no input",
 			args:         []string{"-create", "-output", "out", "in", "in"},
 			wantErrMsg:   "no such file or directory",
@@ -79,5 +85,16 @@ func TestExecute_InfoErrorFormat(t *testing.T) {
 				t.Errorf("want no output on stdout, got: %q", stdout.String())
 			}
 		})
+	}
+}
+
+func TestExecute_NoCommand(t *testing.T) {
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	if got := cmd.Execute(stdout, stderr, []string{"in", "-output", "out"}); got != 1 {
+		t.Errorf("want exit code 1, got %d", got)
+	}
+	want := "one of -help, -version, -create, -thin, -extract, -extract_family, -remove, -replace, -archs, -verify_arch, -info, -detailed_info must be specified\n"
+	if got := stderr.String(); got != want {
+		t.Errorf("want: %q, got: %q", want, got)
 	}
 }

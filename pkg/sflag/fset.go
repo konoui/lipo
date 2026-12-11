@@ -2,7 +2,8 @@ package sflag
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -47,8 +48,8 @@ func (f *FlagSet) usage() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "usage: %s:\n", f.name)
 
-	for _, flag := range sortFlags(f.flags) {
-		buildFlagUsage(&b, flag, typeNotDefined)
+	for _, name := range slices.Sorted(maps.Keys(f.flags)) {
+		buildFlagUsage(&b, f.flags[name], typeNotDefined)
 	}
 	return b.String()
 }
@@ -59,27 +60,7 @@ func buildFlagUsage(b *strings.Builder, flag *Flag, typ FlagType) {
 	} else {
 		fmt.Fprintf(b, "  -%s", flag.Name)
 	}
-
-	usage := flag.Usage
-
-	if b.Len() <= 4 { // space, space, '-', 'x'.
-		b.WriteString("\t")
-	} else {
-		b.WriteString("\n    \t")
-	}
-	b.WriteString(strings.ReplaceAll(usage, "\n", "\n    \t"))
+	b.WriteString("\n    \t")
+	b.WriteString(strings.ReplaceAll(flag.Usage, "\n", "\n    \t"))
 	b.WriteString("\n")
-}
-
-func sortFlags(flags map[string]*Flag) []*Flag {
-	result := make([]*Flag, len(flags))
-	i := 0
-	for _, f := range flags {
-		result[i] = f
-		i++
-	}
-	sort.Slice(result, func(i, j int) bool {
-		return result[i].Name < result[j].Name
-	})
-	return result
 }

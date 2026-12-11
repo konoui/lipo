@@ -1,7 +1,10 @@
 package lmacho_test
 
 import (
+	"bytes"
 	"debug/macho"
+	"encoding/binary"
+	"errors"
 	"io"
 	"os"
 	"testing"
@@ -91,5 +94,42 @@ func TestNewFatIter(t *testing.T) {
 				t.Errorf("want: %d, got: %d", narch, got)
 			}
 		})
+	}
+}
+
+func TestNewFatIter_BigEndianThin(t *testing.T) {
+	// a big endian mach header of ppc
+	hdr := binary.BigEndian.AppendUint32(nil, macho.Magic32)
+	hdr = binary.BigEndian.AppendUint32(hdr, uint32(lmacho.TypePpc))
+	hdr = append(hdr, make([]byte, 24)...)
+	if _, err := lmacho.NewFatIter(bytes.NewReader(hdr)); !errors.Is(err, lmacho.ErrThin) {
+		t.Errorf("want ErrThin, got %v", err)
+	}
+}
+
+// hidden arches must reside before the smallest offset of the arches, not the offset of the first arch.
+func TestNewFatFile_HiddenArchBeforeSmallestOffset(t *testing.T) {
+	const headersEnd = 8 + 20*2
+	putArch := func(b []byte, cpu lmacho.Cpu, offset, size uint32) []byte {
+		for _, v := range []uint32{uint32(cpu), 0, offset, size, 0} {
+			b = binary.BigEndian.AppendUint32(b, v)
+		}
+		return b
+	}
+	b := binary.BigEndian.AppendUint32(nil, macho.MagicFat)
+	b = binary.BigEndian.AppendUint32(b, 2)
+	b = putArch(b, lmacho.TypeX86_64, 0x1000, 0x10)
+	// the second arch starts right after the headers.
+	// its contents look like a fat_arch of arm64 but it is not a hidden arch.
+	b = putArch(b, lmacho.TypeArm, headersEnd, 20)
+	b = putArch(b, lmacho.TypeArm64, 0, 0)
+	b = append(b, make([]byte, 0x1010-len(b))...)
+
+	ff, err := lmacho.NewFatFile(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ff.Arches) != 2 {
+		t.Errorf("want 2 arches, got %d", len(ff.Arches))
 	}
 }
