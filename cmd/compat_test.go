@@ -38,6 +38,9 @@ func run(t *testing.T, name string, args ...string) {
 
 func newFixtures(t *testing.T) fixtures {
 	t.Helper()
+	if _, err := exec.LookPath("ar"); err != nil {
+		t.Skipf("skip since ar is not found: %v", err)
+	}
 	p := testlipo.Setup(t, bm, []string{"arm64", "x86_64"})
 	dir := t.TempDir()
 	f := fixtures{}
@@ -60,9 +63,20 @@ func newFixtures(t *testing.T) fixtures {
 
 	// fat files
 	run(t, "lipo", "-create", "-output", path("fat"), f["x86_64"], f["arm64"])
+	run(t, "lipo", "-create", "-output", path("fat3"), f["arm64e"], f["arm64"], f["x86_64"])
 	run(t, "lipo", "-create", "-output", path("fat64"), "-fat64", f["x86_64"], f["arm64"], f["arm64e"])
 	run(t, "lipo", "-create", "-output", path("fat_dylib"), f["x86_64"], f["dylib_arm64"], f["armv7k"])
 	run(t, "lipo", "-create", "-output", path("fat_caps"), f["x86_64_lib64"], f["arm64e_ptrauth"])
+
+	// inputs with special permissions
+	run(t, "cp", f["fat"], path("fat_setuid"))
+	if err := os.Chmod(f["fat_setuid"], 0755|os.ModeSetuid); err != nil {
+		t.Fatal(err)
+	}
+	run(t, "cp", f["x86_64"], path("x86_64_0777"))
+	if err := os.Chmod(f["x86_64_0777"], 0777); err != nil {
+		t.Fatal(err)
+	}
 
 	// archives
 	f["lib_arm64"] = "../pkg/ar/testdata/arm64-func12.a"
@@ -163,6 +177,12 @@ func runCompat(t *testing.T, f fixtures, tc compatCase) {
 	}
 
 	if wantCode != 0 {
+		if wantStderr.Len() == 0 {
+			if gotStderr.Len() != 0 {
+				t.Errorf("want no error message, got: %s", gotStderr.String())
+			}
+			return
+		}
 		msg := strings.TrimSpace(strings.TrimPrefix(gotStderr.String(), "Error: "))
 		// typos in apple lipo messages are not reproduced
 		want := strings.ReplaceAll(wantStderr.String(), "specifed", "specified")
@@ -187,15 +207,7 @@ func runCompat(t *testing.T, f fixtures, tc compatCase) {
 	if err != nil {
 		t.Fatalf("output file is not created: %v", err)
 	}
-	testlipo.PatchFat64Reserved(t, wantOut)
-	wantBytes, _ := os.ReadFile(wantOut)
-	gotBytes, _ := os.ReadFile(gotOut)
-	if !bytes.Equal(wantBytes, gotBytes) {
-		t.Errorf("output file mismatch (size apple: %d, my: %d)", len(wantBytes), len(gotBytes))
-	}
-	if wantInfo.Mode() != gotInfo.Mode() {
-		t.Errorf("mode mismatch apple: %v, my: %v", wantInfo.Mode(), gotInfo.Mode())
-	}
+	testlipo.DiffFile(t, wantOut, gotOut)
 	if tc.checkMTime && !wantInfo.ModTime().Equal(gotInfo.ModTime()) {
 		t.Errorf("mtime mismatch apple: %v, my: %v", wantInfo.ModTime(), gotInfo.ModTime())
 	}
@@ -212,6 +224,25 @@ func TestCompatWithAppleLipo(t *testing.T) {
 	}
 
 	tests := []compatCase{
+		// basic operations
+		{name: "create", args: []string{"-create", "-output", outToken, "@arm64", "@x86_64"}},
+		{name: "create with short flags", args: []string{"-c", "-o", outToken, "@arm64", "-a", "x86_64", "@x86_64"}},
+		{name: "create with arch", args: []string{"-create", "-output", outToken, "@arm64", "-arch", "x86_64", "@x86_64"}},
+		{name: "create with segalign", args: []string{"-create", "-output", outToken, "@arm64", "@x86_64", "-segalign", "x86_64", "2"}},
+		{name: "create with segalign and hideARM64", args: []string{"-create", "-output", outToken, "@armv7k", "@arm64", "@x86_64", "-segalign", "arm64", "1", "-hideARM64"}},
+		{name: "create with fat64", args: []string{"-create", "-output", outToken, "@arm64", "@x86_64", "-fat64"}},
+		{name: "thin", args: []string{"-thin", "x86_64", "-output", outToken, "@fat"}},
+		{name: "remove", args: []string{"-remove", "x86_64", "-output", outToken, "@fat"}},
+		{name: "remove two arches from 3 arches", args: []string{"-remove", "x86_64", "-remove", "arm64", "-output", outToken, "@fat3"}},
+		{name: "extract", args: []string{"-extract", "x86_64", "-extract", "arm64", "-output", outToken, "@fat"}},
+		{name: "extract_family with extract", args: []string{"-extract", "x86_64", "-extract_family", "arm64", "-output", outToken, "@fat"}},
+		{name: "replace", args: []string{"-replace", "arm64", "@arm64", "-replace", "x86_64", "@x86_64", "-output", outToken, "@fat"}},
+		{name: "archs", args: []string{"-archs", "@fat"}},
+		{name: "verify_arch", args: []string{"@fat", "-verify_arch", "arm64", "x86_64"}},
+		{name: "verify_arch not contains", args: []string{"@fat", "-verify_arch", "arm64", "x86_64", "arm64e"}},
+		{name: "info", args: []string{"@fat", "@arm64", "@arm64", "-info"}},
+		{name: "detailed_info", args: []string{"@fat", "@fat", "-detailed_info"}},
+		{name: "detailed_info but not fat", args: []string{"@fat", "@arm64", "-detailed_info"}},
 		// A1: fat64 inputs keep fat64
 		{name: "A1 remove from fat64", args: []string{"@fat64", "-remove", "arm64e", "-output", outToken}},
 		{name: "A1 extract from fat64", args: []string{"@fat64", "-extract", "arm64", "-extract", "x86_64", "-output", outToken}},
@@ -226,6 +257,10 @@ func TestCompatWithAppleLipo(t *testing.T) {
 		{name: "A3 replace with archive", args: []string{"@fat", "-replace", "arm64", "@lib_arm64", "-output", outToken}},
 		// A4: -thin keeps the modification time
 		{name: "A4 thin keeps mtime", args: []string{"@fat", "-thin", "arm64", "-output", outToken}, checkMTime: true},
+		// the permission of the output is the mode of the input applied with umask
+		{name: "perm thin from setuid fat", args: []string{"@fat_setuid", "-thin", "arm64", "-output", outToken}},
+		{name: "perm remove from setuid fat", args: []string{"@fat_setuid", "-remove", "x86_64", "-output", outToken}},
+		{name: "perm create with 0777 input", args: []string{"-create", "@arm64", "@x86_64_0777", "-output", outToken}},
 		// A5, A6: detailed_info
 		{name: "A5 detailed_info capabilities", args: []string{"@fat_caps", "-detailed_info"}},
 		{name: "A6 detailed_info thin then fat", args: []string{"@x86_64", "@fat", "-detailed_info"}},

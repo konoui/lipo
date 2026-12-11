@@ -20,13 +20,12 @@ import (
 )
 
 var (
-	godata = `
-package main
+	godata = `package main
 
 import "fmt"
 
 func main() {
-        fmt.Println("Hello World")
+	fmt.Println("Hello World")
 }
 `
 
@@ -34,7 +33,8 @@ func main() {
 )
 
 var TestDir = func() string {
-	const dirname = "testlipo-output"
+	// the directory starts with "_" so that go tools ignore generated main.go in it
+	const dirname = "_testlipo-output"
 	if testRoot := os.Getenv("LIPO_TEST_ROOT"); testRoot != "" {
 		return filepath.Join(testRoot, dirname)
 	}
@@ -150,7 +150,8 @@ func NewLipoBin(t *testing.T, opts ...Opt) LipoBin {
 	t.Helper()
 	bin, err := exec.LookPath("lipo")
 	if err != nil {
-		t.Fatalf("could not find lipo command %v\n", err)
+		// the tests compare the results with apple lipo, so skip them on platforms without it
+		t.Skipf("skip since apple lipo is not found: %v", err)
 	}
 
 	l := LipoBin{Bin: bin, segAligns: []string{}}
@@ -336,16 +337,27 @@ func PatchFat64Reserved(t *testing.T, p string) {
 	fatalIf(t, err)
 }
 
+// DiffFile compares the output of apple lipo (wantBin) with the output of this lipo (gotBin).
+// It compares the permissions and the contents. The reserved fields of fat64 in wantBin are patched with zero.
+func DiffFile(t *testing.T, wantBin, gotBin string) {
+	t.Helper()
+	DiffPerm(t, wantBin, gotBin)
+	PatchFat64Reserved(t, wantBin)
+	DiffSha256(t, wantBin, gotBin)
+}
+
+// DiffPerm compares the permissions including the setuid, setgid and sticky bits.
 func DiffPerm(t *testing.T, wantBin, gotBin string) {
+	t.Helper()
 	wantInfo, err := os.Stat(wantBin)
 	fatalIf(t, err)
 
 	gotInfo, err := os.Stat(gotBin)
 	fatalIf(t, err)
 
-	want, got := wantInfo.Mode().Perm(), gotInfo.Mode().Perm()
+	want, got := wantInfo.Mode(), gotInfo.Mode()
 	if want != got {
-		t.Errorf("want %s got %s", want, got)
+		t.Errorf("mode want %s got %s", want, got)
 	}
 }
 

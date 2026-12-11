@@ -44,7 +44,7 @@ func TestLipo_Thin(t *testing.T) {
 
 			want := filepath.Join(p.Dir, wantName(t))
 			p.Thin(t, want, p.FatBin, tt.arch)
-			diffSha256(t, want, got)
+			testlipo.DiffFile(t, want, got)
 		})
 	}
 }

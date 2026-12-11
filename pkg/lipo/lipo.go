@@ -7,8 +7,10 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -91,20 +93,29 @@ func New(opts ...Option) *Lipo {
 	return l
 }
 
-// createTemp creates a temporary file from file path
-func createTemp(path string) (*os.File, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), "tmp-lipo-out")
-	if err != nil {
-		return nil, fmt.Errorf("can't create temporary output file: %w", err)
+// createTemp creates a temporary file with perm in the same directory as path.
+// Like apple lipo which creates the output by open(2), umask is applied to perm.
+func createTemp(path string, perm fs.FileMode) (*os.File, error) {
+	dir := filepath.Dir(path)
+	for range 100 {
+		name := filepath.Join(dir, "tmp-lipo-out"+strconv.FormatUint(uint64(rand.Uint32()), 10))
+		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("can't create temporary output file: %w", err)
+		}
+		return f, nil
 	}
-	return f, nil
+	return nil, fmt.Errorf("can't create temporary output file in %s", dir)
 }
 
-// writeAtomic writes data to a temporary file in the same directory as path,
-// sets the permission and renames it to path.
+// writeAtomic writes data to a temporary file with perm in the same directory as path,
+// and renames it to path.
 // The temporary file is removed if any step fails.
 func writeAtomic(path string, perm os.FileMode, write func(w io.Writer) error) (retErr error) {
-	out, err := createTemp(path)
+	out, err := createTemp(path, perm)
 	if err != nil {
 		return err
 	}
@@ -116,10 +127,6 @@ func writeAtomic(path string, perm os.FileMode, write func(w io.Writer) error) (
 	}()
 
 	if err := write(out); err != nil {
-		return err
-	}
-
-	if err := out.Chmod(perm); err != nil {
 		return err
 	}
 
@@ -181,8 +188,11 @@ func perm(f string) (fs.FileMode, error) {
 	return permOf(info), nil
 }
 
+// permOf returns the permission bits including the setuid, setgid and sticky bits
+// like `st_mode & 07777` of apple lipo.
 func permOf(info fs.FileInfo) fs.FileMode {
-	return info.Mode().Perm() & 07777
+	m := info.Mode()
+	return m.Perm() | m&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky)
 }
 
 // fileTimes returns the access and modification times of info.

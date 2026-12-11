@@ -92,7 +92,7 @@ func TestLipo_Create(t *testing.T) {
 
 			// tests for fat bin is expected
 			verifyArches(t, got, tt.arches...)
-			diffSha256(t, p.FatBin, got)
+			testlipo.DiffFile(t, p.FatBin, got)
 		})
 	}
 }
@@ -116,7 +116,7 @@ func TestLipo_CreateWithArchives(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		diffSha256(t, want, got)
+		testlipo.DiffFile(t, want, got)
 	})
 }
 
@@ -139,7 +139,7 @@ func TestLipo_CreateFromFat(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		diffSha256(t, want, got)
+		testlipo.DiffFile(t, want, got)
 	})
 }
 
@@ -243,5 +243,18 @@ func TestLipo_CreateError(t *testing.T) {
 				t.Fatalf("want: %s, got: %s", tt.wantErrMsg, err.Error())
 			}
 		})
+	}
+}
+
+func TestLipo_CreateTwice(t *testing.T) {
+	p := testlipo.Setup(t, bm, []string{"arm64", "x86_64"})
+	got := filepath.Join(t.TempDir(), "out")
+	l := lipo.New(lipo.WithInputs(p.Bins(t)...), lipo.WithOutput(got))
+	if err := l.Create(); err != nil {
+		t.Fatal(err)
+	}
+	// Create must not modify the inputs of Lipo
+	if err := l.Create(); err != nil {
+		t.Fatalf("the second Create failed: %v", err)
 	}
 }

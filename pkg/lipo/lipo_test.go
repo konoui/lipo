@@ -28,12 +28,6 @@ func testSegAlignOpt(inputs []*lipo.SegAlignInput) testlipo.Opt {
 }
 
 var (
-	diffSha256 = func(t *testing.T, wantBin, gotBin string) {
-		t.Helper()
-		testlipo.DiffPerm(t, wantBin, gotBin)
-		testlipo.PatchFat64Reserved(t, wantBin)
-		testlipo.DiffSha256(t, wantBin, gotBin)
-	}
 	cpuNames = func() []string {
 		return util.Filter(lmacho.CpuNames(), func(v string) bool {
 			return !strings.HasPrefix(v, "armv8") && v != "arm64_32"

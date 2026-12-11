@@ -4,14 +4,14 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/konoui/lipo/pkg/lmacho"
 	"github.com/konoui/lipo/pkg/util"
 )
 
 func (l *Lipo) Create() error {
-	l.arches = append(l.arches, util.Map(l.in, func(v string) *ArchInput { return &ArchInput{Bin: v} })...)
-	archInputs := l.arches
+	archInputs := append(slices.Clone(l.arches), util.Map(l.in, func(v string) *ArchInput { return &ArchInput{Bin: v} })...)
 	if len(archInputs) == 0 {
 		return errNoInput
 	}

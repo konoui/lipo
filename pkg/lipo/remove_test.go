@@ -89,7 +89,7 @@ func TestLipo_Remove(t *testing.T) {
 
 			want := filepath.Join(p.Dir, wantName(t))
 			p.Remove(t, want, p.FatBin, arches)
-			diffSha256(t, want, got)
+			testlipo.DiffFile(t, want, got)
 		})
 	}
 }

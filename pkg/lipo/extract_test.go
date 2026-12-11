@@ -73,7 +73,7 @@ func TestLipo_Extract(t *testing.T) {
 
 			want := filepath.Join(p.Dir, wantName(t))
 			p.Extract(t, want, p.FatBin, arches)
-			diffSha256(t, want, got)
+			testlipo.DiffFile(t, want, got)
 		})
 	}
 }

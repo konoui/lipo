@@ -166,7 +166,7 @@ func TestLipo_CreateArchiveWithSegAlign(t *testing.T) {
 
 	tl := testlipo.NewLipoBin(t, testSegAlignOpt(segAligns))
 	tl.Create(t, want, inputs...)
-	diffSha256(t, want, got)
+	testlipo.DiffFile(t, want, got)
 
 	ff, err := lipo.OpenFatFile(got)
 	if err != nil {

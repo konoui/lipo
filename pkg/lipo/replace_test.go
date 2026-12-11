@@ -92,7 +92,7 @@ func TestLipo_Replace(t *testing.T) {
 
 			want := filepath.Join(p.Dir, wantName(t))
 			p.Replace(t, want, p.FatBin, wrapReplaceInputs(ri))
-			diffSha256(t, want, got)
+			testlipo.DiffFile(t, want, got)
 		})
 	}
 }
