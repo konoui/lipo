@@ -189,7 +189,7 @@ func UsageFunc(groups ...*Group) func() string {
 
 func (g *Group) Usage() string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("%s:", g.Name))
+	fmt.Fprintf(&b, "%s:", g.Name)
 	b.WriteString(strings.ReplaceAll(g.description, "\n", "\n  "))
 	b.WriteString("\n")
 	flags := make([]*Flag, 0, len(g.types))

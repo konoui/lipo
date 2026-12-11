@@ -87,7 +87,7 @@ func TestLipo_ExtracFamilyError(t *testing.T) {
 			t.Errorf("error does not occur")
 		}
 
-		want := fmt.Sprintf("%s specified but fat file: %s does not contain that architecture", "arm64e", p.FatBin)
+		want := fmt.Sprintf("-extract %s specified but fat file: %s does not contain that architecture", "arm64e", p.FatBin)
 		if got := err.Error(); got != want {
 			t.Errorf("want: %s, got: %s", want, got)
 		}

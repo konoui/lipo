@@ -43,8 +43,9 @@ func newFatArches[T Object](objects []T) []*FatArch {
 	arches := make([]*FatArch, len(objects))
 	for i, obj := range objects {
 		fa := &FatArch{
-			sr:  io.NewSectionReader(obj, 0, int64(obj.Size())),
-			typ: obj.Type(),
+			sr:   io.NewSectionReader(obj, 0, int64(obj.Size())),
+			typ:  obj.Type(),
+			name: objectName(obj),
 			faHdr: FatArchHeader{
 				Cpu:    obj.CPU(),
 				SubCpu: obj.SubCPU(),

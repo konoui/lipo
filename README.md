@@ -70,3 +70,7 @@ Please run the `-help` command for more details.
 ```
 $ lipo -help
 ```
+
+## License
+
+lipo is licensed under the [MIT License](LICENCE). See [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) for third party software.

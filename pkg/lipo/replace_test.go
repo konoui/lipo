@@ -114,7 +114,7 @@ func TestLipo_ReplaceError(t *testing.T) {
 		to := p.Bin(t, "arm64")
 		ri := []*lipo.ReplaceInput{{Arch: "arm64", Bin: to}, {Arch: "arm64", Bin: to}}
 		err := l.Replace(ri)
-		wantErrMsg := "the inputs have the same architectures (arm64)"
+		wantErrMsg := "-replace arm64 <file_name> specified multiple times"
 		if err.Error() != wantErrMsg {
 			t.Errorf("want: %s, got: %s", wantErrMsg, err.Error())
 		}
@@ -123,7 +123,7 @@ func TestLipo_ReplaceError(t *testing.T) {
 	t.Run("not-match-arch-and-bin", func(t *testing.T) {
 		ri := []*lipo.ReplaceInput{{Arch: "x86_64", Bin: p.Bin(t, "arm64")}}
 		err := l.Replace(ri)
-		wantErrMsg := fmt.Sprintf("specified architecture: %s for input file: %s does not match the file's architecture", ri[0].Arch, ri[0].Bin)
+		wantErrMsg := fmt.Sprintf("specified architecture: %s for replacement file: %s does not match the file's architecture", ri[0].Arch, ri[0].Bin)
 		if err == nil {
 			t.Fatal("no error")
 		}
@@ -135,7 +135,7 @@ func TestLipo_ReplaceError(t *testing.T) {
 	t.Run("fat-bin-not-have-input-arch", func(t *testing.T) {
 		ri := []*lipo.ReplaceInput{{Arch: "arm64e", Bin: p.NewArchBin(t, "arm64e")}}
 		err := l.Replace(ri)
-		wantErrMsg := fmt.Sprintf("%s specified but fat file: %s does not contain that architecture", ri[0].Arch, p.FatBin)
+		wantErrMsg := fmt.Sprintf("-replace %s <file_name> specified but fat file: %s does not contain that architecture", ri[0].Arch, p.FatBin)
 		if err == nil {
 			t.Fatal("no error")
 		}
@@ -152,7 +152,7 @@ func TestLipo_ReplaceError(t *testing.T) {
 			lipo.WithOutput(got),
 			lipo.WithHideArm64())
 		err := l.Replace([]*lipo.ReplaceInput{{Arch: "arm64", Bin: objArm64}})
-		wantErrMsg := fmt.Sprintf("hideARM64 specified but thin file %s is not of type MH_EXECUTE", objArm64)
+		wantErrMsg := fmt.Sprintf("-hideARM64 specified but thin file %s is not of type MH_EXECUTE", objArm64)
 		if err == nil {
 			t.Fatal("no error")
 		}

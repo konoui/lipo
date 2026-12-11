@@ -181,10 +181,14 @@ func Execute(stdout, stderr io.Writer, args []string) (exitCode int) {
 		fmt.Fprintln(stdout, strings.Join(arches, " "))
 		return
 	case "info":
-		l.Info(stdout, stderr)
+		if err := l.Info(stdout); err != nil {
+			return fatal(stderr, err.Error())
+		}
 		return
 	case "detailed_info":
-		l.DetailedInfo(stdout, stderr)
+		if err := l.DetailedInfo(stdout); err != nil {
+			return fatal(stderr, err.Error())
+		}
 		return
 	case "verify_arch":
 		ok, err := l.VerifyArch(verifyArch.Get()...)

@@ -41,6 +41,8 @@ type Header struct {
 
 type Iter struct {
 	sr *io.SectionReader
+	// size is the total size of the archive. -1 means unknown
+	size int64
 }
 
 func NewArchive(ra io.ReaderAt) ([]*File, error) {
@@ -74,14 +76,27 @@ func NewIter(r io.ReaderAt) (*Iter, error) {
 			string(MagicHeader), string(buf), ErrInvalidFormat)
 	}
 
-	return &Iter{sr: sr}, nil
+	return &Iter{sr: sr, size: readerSize(r)}, nil
+}
+
+// readerSize returns the size of r if it is known, otherwise -1
+func readerSize(r io.ReaderAt) int64 {
+	switch v := r.(type) {
+	case interface{ Size() int64 }:
+		return v.Size()
+	case interface{ Stat() (fs.FileInfo, error) }:
+		if info, err := v.Stat(); err == nil {
+			return info.Size()
+		}
+	}
+	return -1
 }
 
 func (r *Iter) Next() iter.Seq2[*File, error] {
 	return func(yield func(*File, error) bool) {
 		cur := int64(len(MagicHeader))
 		for {
-			f, err := load(r.sr, cur)
+			f, err := load(r.sr, cur, r.size)
 			if errors.Is(err, io.EOF) {
 				return
 			}
@@ -92,13 +107,14 @@ func (r *Iter) Next() iter.Seq2[*File, error] {
 			if err != nil {
 				return
 			}
-			cur += f.Header.Size + headerSize
+			// each member is aligned on an even byte boundary
+			cur += headerSize + f.Header.Size + f.Header.Size%2
 		}
 	}
 }
 
-func load(sr *io.SectionReader, off int64) (*File, error) {
-	hdr, err := readHeader(sr, off)
+func load(sr *io.SectionReader, off int64, size int64) (*File, error) {
+	hdr, err := readHeader(sr, off, size)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +126,7 @@ func load(sr *io.SectionReader, off int64) (*File, error) {
 	return f, nil
 }
 
-func readHeader(sr *io.SectionReader, off int64) (*Header, error) {
+func readHeader(sr *io.SectionReader, off int64, size int64) (*Header, error) {
 	var hdrBuf [headerSize]byte
 	hdrsr := io.NewSectionReader(sr, off, headerSize)
 	n, err := io.ReadFull(hdrsr, hdrBuf[:])
@@ -127,12 +143,22 @@ func readHeader(sr *io.SectionReader, off int64) (*Header, error) {
 		return nil, err
 	}
 
+	if hdr.Size < 0 {
+		return nil, fmt.Errorf("%w: negative size of member %s", ErrInvalidFormat, hdr.Name)
+	}
+	if size >= 0 && off+headerSize+hdr.Size > size {
+		return nil, fmt.Errorf("%w: member %s extends past the end of the file", ErrInvalidFormat, hdr.Name)
+	}
+
 	// handle BSD variant
 	if strings.HasPrefix(hdr.Name, bsdVariantMarker) {
 		trimmedSize := strings.TrimPrefix(hdr.Name, bsdVariantMarker)
 		parsedSize, err := parseDecimal(trimmedSize)
 		if err != nil {
 			return nil, err
+		}
+		if parsedSize < 0 || parsedSize > hdr.Size {
+			return nil, fmt.Errorf("%w: invalid name size %d of member", ErrInvalidFormat, parsedSize)
 		}
 
 		namesr := io.NewSectionReader(sr, off+headerSize, parsedSize)

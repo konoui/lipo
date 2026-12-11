@@ -116,6 +116,10 @@ func load(magic uint32, body io.ReaderAt, header io.Reader, hidden bool) (*FatAr
 		faHdr:  *hdr,
 		Hidden: hidden,
 	}
+	// the file type is used to validate -hideARM64
+	if mh, ok := ReadMachHeader(fa.sr); ok {
+		fa.typ = mh.Type
+	}
 
 	return fa, nil
 

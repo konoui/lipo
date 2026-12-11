@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/konoui/lipo/pkg/lipo"
@@ -35,7 +36,7 @@ var (
 	}
 	cpuNames = func() []string {
 		return util.Filter(lmacho.CpuNames(), func(v string) bool {
-			return v != "armv8m" && v != "arm64_32"
+			return !strings.HasPrefix(v, "armv8") && v != "arm64_32"
 		})
 	}
 )

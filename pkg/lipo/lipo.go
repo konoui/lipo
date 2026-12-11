@@ -1,13 +1,15 @@
 package lipo
 
 import (
+	"debug/macho"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
-
-	"github.com/konoui/lipo/pkg/util"
+	"time"
 )
 
 const (
@@ -98,6 +100,69 @@ func createTemp(path string) (*os.File, error) {
 	return f, nil
 }
 
+// writeAtomic writes data to a temporary file in the same directory as path,
+// sets the permission and renames it to path.
+// The temporary file is removed if any step fails.
+func writeAtomic(path string, perm os.FileMode, write func(w io.Writer) error) (retErr error) {
+	out, err := createTemp(path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if retErr != nil {
+			out.Close()
+			os.Remove(out.Name())
+		}
+	}()
+
+	if err := write(out); err != nil {
+		return err
+	}
+
+	if err := out.Chmod(perm); err != nil {
+		return err
+	}
+
+	if err := out.Sync(); err != nil {
+		return err
+	}
+
+	// close before rename
+	if err := out.Close(); err != nil {
+		return err
+	}
+
+	// atomic operation
+	return os.Rename(out.Name(), path)
+}
+
+// autoFat64 reports whether fat64 is required for -create since the last offset exceeds 4GB.
+func autoFat64(arches []Arch) bool {
+	lastOffset := uint64(0)
+	for i, a := range arches {
+		// the kernel does not support fat64 for executables
+		if a.Type() == macho.TypeExec {
+			return false
+		}
+		if i < len(arches)-1 {
+			lastOffset += a.Size()
+		}
+	}
+	return lastOffset > math.MaxUint32
+}
+
+// openFatInput opens a fat file for operations which require a fat input.
+func openFatInput(p, op string) (*FatFile, error) {
+	typ, err := inspect(p)
+	if err != nil {
+		return nil, err
+	}
+	if typ != inspectFat {
+		return nil, fmt.Errorf("input file (%s) must be a fat file when the -%s option is specified", p, op)
+	}
+	return OpenFatFile(p)
+}
+
 func validateOneInput(inputs []string) error {
 	num := len(inputs)
 	if num == 0 {
@@ -113,17 +178,18 @@ func perm(f string) (fs.FileMode, error) {
 	if err != nil {
 		return 0, err
 	}
-	perm := info.Mode().Perm() & 07777
-	return perm, nil
+	return permOf(info), nil
 }
 
-// diff return values `a` does not have
-func diff[T comparable](a []T, b []T) T {
-	m := util.ExistenceMap(a, func(t T) T { return t })
-	for _, v := range b {
-		if _, ok := m[v]; !ok {
-			return v
-		}
+func permOf(info fs.FileInfo) fs.FileMode {
+	return info.Mode().Perm() & 07777
+}
+
+// fileTimes returns the access and modification times of info.
+// The modification time is used as the access time if it is not available.
+func fileTimes(info fs.FileInfo) (atime, mtime time.Time) {
+	if v, ok := accessTime(info); ok {
+		return v, info.ModTime()
 	}
-	return *new(T)
+	return info.ModTime(), info.ModTime()
 }

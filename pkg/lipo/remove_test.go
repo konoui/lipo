@@ -105,7 +105,7 @@ func TestLipo_RemoveError(t *testing.T) {
 			t.Errorf("error does not occur")
 		}
 
-		want := fmt.Sprintf("%s specified but fat file: %s does not contain that architecture", "arm64e", p.FatBin)
+		want := fmt.Sprintf("-remove %s specified but fat file: %s does not contain that architecture", "arm64e", p.FatBin)
 		if got := err.Error(); got != want {
 			t.Errorf("want: %s, got: %s", want, got)
 		}
@@ -119,7 +119,7 @@ func TestLipo_RemoveError(t *testing.T) {
 		if err == nil {
 			t.Errorf("error does not occur")
 		}
-		want := "no inputs would result in an empty fat file"
+		want := "-remove's specified would result in an empty fat file"
 		if got := err.Error(); got != want {
 			t.Errorf("want: %s, got: %s", want, got)
 		}

@@ -4,7 +4,7 @@ SRC_DIR := ./
 BIN_NAME := lipo
 BINARY := bin/$(BIN_NAME)
 
-GOLANGCI_LINT_VERSION := v2.7.2
+GOLANGCI_LINT_VERSION := v2.16.0
 export GO111MODULE=on
 
 CMD_PACKAGE := github.com/konoui/lipo/cmd
@@ -15,7 +15,7 @@ build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BINARY) $(SRC_DIR)
 
 lint:
-	@(if ! type golangci-lint >/dev/null 2>&1; then curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $$(go env GOPATH)/bin $(GOLANGCI_LINT_VERSION) ;fi)
+	@(if ! type golangci-lint >/dev/null 2>&1; then curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $$(go env GOPATH)/bin $(GOLANGCI_LINT_VERSION) ;fi)
 	golangci-lint run --disable=errcheck ./...
 
 test:
@@ -28,7 +28,7 @@ test-on-non-macos:
 	./test-on-non-macos.sh
 
 release-test:
-	goreleaser --snapshot --skip-publish --clean
+	goreleaser release --snapshot --skip=publish --clean
 
 cover:
 	go test -coverpkg=./... -coverprofile=cover.out ./...

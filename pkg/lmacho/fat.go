@@ -2,6 +2,7 @@ package lmacho
 
 import (
 	"debug/macho"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -48,6 +49,8 @@ type FatArch struct {
 	Hidden bool
 	typ    macho.Type
 	sr     *io.SectionReader
+	// name is used for error messages
+	name string
 }
 
 func (fa *FatArch) CPU() Cpu {
@@ -154,7 +157,11 @@ func NewFatFile(ra io.ReaderAt) (*FatFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	return r.FatFile()
+}
 
+// FatFile reads all arches including hidden arches.
+func (r *FatIter) FatFile() (*FatFile, error) {
 	fa := &FatFile{
 		Arches:    make([]*FatArch, 0),
 		FatHeader: r.FatHeader,
@@ -203,6 +210,51 @@ func NewArch(sr *io.SectionReader) (*Arch, error) {
 		align:  align,
 		sr:     sr,
 	}, nil
+}
+
+// MachHeaderSize is the size of the fields of MachHeader
+const MachHeaderSize = 16
+
+// MachHeader presents the first fields of a mach header
+type MachHeader struct {
+	Cpu    Cpu
+	SubCpu SubCpu
+	Type   macho.Type
+}
+
+// ReadMachHeader reads a mach header at the beginning of r.
+// It returns false if r does not start with a mach header.
+func ReadMachHeader(r io.ReaderAt) (*MachHeader, bool) {
+	var buf [MachHeaderSize]byte
+	if _, err := r.ReadAt(buf[:], 0); err != nil {
+		return nil, false
+	}
+	return ParseMachHeader(buf[:])
+}
+
+// ParseMachHeader parses a mach header at the beginning of buf.
+// It returns false if buf does not start with a mach header.
+func ParseMachHeader(buf []byte) (*MachHeader, bool) {
+	if len(buf) < MachHeaderSize {
+		return nil, false
+	}
+	var bo binary.ByteOrder
+	switch binary.LittleEndian.Uint32(buf[:4]) {
+	case macho.Magic32, macho.Magic64:
+		bo = binary.LittleEndian
+	default:
+		switch binary.BigEndian.Uint32(buf[:4]) {
+		case macho.Magic32, macho.Magic64:
+			bo = binary.BigEndian
+		default:
+			return nil, false
+		}
+	}
+	return &MachHeader{
+		Cpu:    Cpu(bo.Uint32(buf[4:])),
+		SubCpu: bo.Uint32(buf[8:]),
+		Type:   macho.Type(bo.Uint32(buf[12:])),
+	}, true
 }
 
 func FatHeaderSize() uint64 {

@@ -1,3 +1,4 @@
+version: 2
 project_name: lipo
 env:
   - GO111MODULE=on
@@ -30,7 +31,7 @@ archives:
       {{- if eq .Arch "386" }}i386
       {{- else }}{{ .Arch }}{{ end }}
       {{- if .Arm }}v{{ .Arm }}{{ end -}}
-    format: binary
+    formats: [binary]
   - id: targz
     name_template: >-
       {{- .ProjectName }}_
@@ -39,7 +40,11 @@ archives:
       {{- if eq .Arch "386" }}i386
       {{- else }}{{ .Arch }}{{ end }}
       {{- if .Arm }}v{{ .Arm }}{{ end -}}
-    format: tar.gz
+    formats: [tar.gz]
+    files:
+      - LICENCE
+      - THIRD_PARTY_NOTICES
+      - README.md
 
 
 checksum:
@@ -47,3 +52,7 @@ checksum:
 
 release:
   prerelease: auto
+  # the binary archives can not contain the license files
+  footer: |
+    lipo is licensed under the MIT License. It includes third party software licensed under the BSD 3-Clause License.
+    See [LICENCE](https://github.com/konoui/lipo/blob/{{ .Tag }}/LICENCE) and [THIRD_PARTY_NOTICES](https://github.com/konoui/lipo/blob/{{ .Tag }}/THIRD_PARTY_NOTICES).

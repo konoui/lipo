@@ -151,6 +151,18 @@ func TestExecute(t *testing.T) {
 			args:         []string{phInputFat, phArm64Thin, "-detailed_info"},
 		},
 		{
+			name:         "-info but input not found",
+			args:         []string{"not-found", "-info"},
+			wantErrMsg:   "no such file or directory",
+			wantExitCode: 1,
+		},
+		{
+			name:         "-detailed_info but input not found",
+			args:         []string{"not-found", "-detailed_info"},
+			wantErrMsg:   "no such file or directory",
+			wantExitCode: 1,
+		},
+		{
 			name:         "TODO usage if no inputs",
 			wantExitCode: 1,
 		},
@@ -223,4 +235,24 @@ func diffSha256(t *testing.T, wantBin, gotBin string) {
 	testlipo.DiffPerm(t, wantBin, gotBin)
 	testlipo.PatchFat64Reserved(t, wantBin)
 	testlipo.DiffSha256(t, wantBin, gotBin)
+}
+
+// -info and -detailed_info report errors in the same format as the other commands
+func TestExecute_InfoErrorFormat(t *testing.T) {
+	for _, op := range []string{"-info", "-detailed_info"} {
+		t.Run(op, func(t *testing.T) {
+			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+			code := cmd.Execute(stdout, stderr, []string{"not-found", op})
+			if code != 1 {
+				t.Errorf("want exit code 1, got %d", code)
+			}
+			want := "Error: open not-found: no such file or directory\n"
+			if got := stderr.String(); got != want {
+				t.Errorf("want: %q, got: %q", want, got)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("want no output on stdout, got: %q", stdout.String())
+			}
+		})
+	}
 }

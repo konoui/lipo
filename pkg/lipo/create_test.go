@@ -212,6 +212,16 @@ func TestLipo_CreateError(t *testing.T) {
 			wantErrMsg: "segalign 10000 (hex) must equal to or less than 8000 (hex)",
 		},
 		{
+			name:       "-create -segalign x86_64 6 (not a power of two)",
+			segAligns:  []*lipo.SegAlignInput{{Arch: "x86_64", AlignHex: "6"}},
+			wantErrMsg: "segalign 6 (hex) must be a non-zero power of two",
+		},
+		{
+			name:       "-create -segalign x86_64 0xc (not a power of two)",
+			segAligns:  []*lipo.SegAlignInput{{Arch: "x86_64", AlignHex: "0xc"}},
+			wantErrMsg: "segalign c (hex) must be a non-zero power of two",
+		},
+		{
 			name:       "-create -segalign x86_64 0x",
 			segAligns:  []*lipo.SegAlignInput{{Arch: "x86_64", AlignHex: "0x"}},
 			wantErrMsg: "segalign 0x not a proper hexadecimal number",

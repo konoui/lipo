@@ -96,6 +96,9 @@ func (bm *BinManager) singleAdd(t *testing.T, arch string) (path string) {
 		if strings.HasPrefix(arch, "obj_") {
 			farch = "obj_" + farch
 		}
+		if strings.HasPrefix(arch, "dylib_") {
+			farch = "dylib_" + farch
+		}
 		if farch != arch {
 			panic(fmt.Sprintf("file %s does not match arch %s", arch, farch))
 		}
@@ -117,6 +120,9 @@ func (bm *BinManager) singleAdd(t *testing.T, arch string) (path string) {
 		return ""
 	case strings.HasPrefix(arch, "obj_"):
 		copyAndManipulate(t, bm.arm64Bin, archBin, arch[4:], macho.TypeObj)
+		return archBin
+	case strings.HasPrefix(arch, "dylib_"):
+		copyAndManipulate(t, bm.arm64Bin, archBin, arch[6:], macho.TypeDylib)
 		return archBin
 	default:
 		copyAndManipulate(t, bm.arm64Bin, archBin, arch, macho.TypeExec)

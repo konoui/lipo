@@ -50,7 +50,7 @@ func TestLipo_DetailedInfo(t *testing.T) {
 			l := lipo.New(lipo.WithInputs(args...))
 
 			got := &bytes.Buffer{}
-			l.DetailedInfo(got, got)
+			l.DetailedInfo(got)
 
 			want := p.DetailedInfo(t, args...)
 			if want != got.String() {
@@ -62,10 +62,12 @@ func TestLipo_DetailedInfo(t *testing.T) {
 
 func TestLipo_DetailedInfoWithError(t *testing.T) {
 	t.Run("not found", func(t *testing.T) {
-		stderr := &bytes.Buffer{}
-		lipo.New(lipo.WithInputs("not-found")).DetailedInfo(io.Discard, stderr)
+		err := lipo.New(lipo.WithInputs("not-found")).DetailedInfo(io.Discard)
+		if err == nil {
+			t.Fatal("want an error but got nil")
+		}
 
-		got := stderr.String()
+		got := err.Error()
 
 		want := "open not-found: no such file or directory"
 		if !strings.Contains(got, want) {
@@ -81,13 +83,15 @@ func TestLipo_DetailedInfoWithError(t *testing.T) {
 
 		input := f.Name()
 
-		stderr := &bytes.Buffer{}
-		lipo.New(lipo.WithInputs(input)).DetailedInfo(io.Discard, stderr)
+		err = lipo.New(lipo.WithInputs(input)).DetailedInfo(io.Discard)
+		if err == nil {
+			t.Fatal("want an error but got nil")
+		}
 
 		tl := testlipo.NewLipoBin(t, testlipo.WithIgnoreErr(true))
 		want := fmt.Sprintf("can't figure out the architecture type of: %s", f.Name())
 		got1 := tl.DetailedInfo(t, input)
-		got2 := stderr.String()
+		got2 := err.Error()
 		if !strings.Contains(got1, want) {
 			t.Errorf("want: %s, got1: %s", want, got1)
 		}

@@ -45,7 +45,7 @@ func (f *FlagSet) NewGroup(name string) *Group {
 
 func (f *FlagSet) usage() string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("usage: %s:\n", f.name))
+	fmt.Fprintf(&b, "usage: %s:\n", f.name)
 
 	for _, flag := range sortFlags(f.flags) {
 		buildFlagUsage(&b, flag, typeNotDefined)

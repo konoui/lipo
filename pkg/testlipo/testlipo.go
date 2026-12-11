@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -100,7 +101,13 @@ func Setup(t *testing.T, bm *BinManager, arches []string, opts ...Opt) *TestLipo
 	bm.add(t, arches...)
 
 	lipoBin := NewLipoBin(t, opts...)
-	fatBin := filepath.Join(dir, "fat-"+strings.Join(arches, "-"))
+	name := "fat-" + strings.Join(arches, "-")
+	if len(name) > 200 {
+		// avoid "File name too long"
+		sum := sha256.Sum256([]byte(name))
+		name = fmt.Sprintf("fat-%d-arches-%s", len(arches), hex.EncodeToString(sum[:8]))
+	}
+	fatBin := filepath.Join(dir, name)
 	if lipoBin.hideArm64 {
 		fatBin = fatBin + "-hideARM64"
 	}
@@ -391,47 +398,7 @@ func copyAndManipulate(t *testing.T, src, dst string, arch string, typ macho.Typ
 	if !ok {
 		t.Fatalf("copyAndManipulate: unsupported arch: %s\n", arch)
 	}
-
-	f, err := os.Open(src)
-	fatalIf(t, err)
-	defer f.Close()
-
-	info, err := f.Stat()
-	fatalIf(t, err)
-	totalSize := info.Size()
-
-	mo, err := macho.Open(src)
-	fatalIf(t, err)
-	defer f.Close()
-
-	hdr := mo.FileHeader
-	wantHdrSize := binary.Size(hdr)
-	hdr.Cpu = cpu
-	hdr.SubCpu = sub
-	hdr.Type = typ
-	hdrSize := binary.Size(hdr)
-
-	if hdrSize != wantHdrSize {
-		t.Fatalf("unexpected header size want: %d, got: %d\n", wantHdrSize, hdrSize)
-	}
-
-	_, err = f.Seek(int64(hdrSize), io.SeekCurrent)
-	fatalIf(t, err)
-
-	out, err := os.Create(dst)
-	fatalIf(t, err)
-
-	err = binary.Write(out, binary.LittleEndian, hdr)
-	fatalIf(t, err)
-
-	n, err := io.Copy(out, f)
-	fatalIf(t, err)
-
-	fatalIf(t, out.Close())
-
-	if wantN := totalSize - int64(hdrSize); n != wantN {
-		t.Fatalf("wrote body size. want: %d, got: %d\n", n, wantN)
-	}
+	PatchMachHeader(t, src, dst, uint32(cpu), sub, typ)
 }
 
 func fatalIf(t *testing.T, err error) {

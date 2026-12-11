@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math"
+	"io"
+	"math/bits"
 	"os"
 	"strconv"
 	"strings"
@@ -14,54 +15,81 @@ import (
 	"github.com/konoui/lipo/pkg/util"
 )
 
+// matchArch reports whether o is the architecture of the flag name.
+func matchArch[T lmacho.Object](o T, name string) bool {
+	cpu, sub, ok := lmacho.ToCpu(name)
+	return ok && lmacho.SameArch(o.CPU(), o.SubCPU(), cpu, sub)
+}
+
 func extract[T lmacho.Object](objects []T, cpuStrings ...string) []T {
-	m := util.ExistenceMap(cpuStrings, func(v string) string {
-		return v
-	})
 	return util.Filter(objects, func(o T) bool {
-		_, ok := m[o.CPUString()]
-		return ok
+		for _, v := range cpuStrings {
+			if matchArch(o, v) {
+				return true
+			}
+		}
+		return false
 	})
 }
 
 func extractFamily[T lmacho.Object](objects []T, cpuStrings ...string) []T {
-	m := util.ExistenceMap(cpuStrings, func(v string) lmacho.Cpu {
-		cpu, _, _ := lmacho.ToCpu(v)
-		return cpu
-	})
 	return util.Filter(objects, func(o T) bool {
-		_, ok := m[o.CPU()]
-		return ok
+		for _, v := range cpuStrings {
+			if cpu, _, ok := lmacho.ToCpu(v); ok && o.CPU() == cpu {
+				return true
+			}
+		}
+		return false
 	})
 }
 
 func remove[T lmacho.Object](objects []T, cpuStrings ...string) []T {
-	m := util.ExistenceMap(cpuStrings, func(v string) string {
-		return v
-	})
 	return util.Filter(objects, func(o T) bool {
-		_, ok := m[o.CPUString()]
-		return !ok
+		for _, v := range cpuStrings {
+			if matchArch(o, v) {
+				return false
+			}
+		}
+		return true
 	})
 }
 
-func replace[T lmacho.Object](objects []T, with []T) []T {
-	cpuStrings := cpuStrings(with)
-	new := remove(objects, cpuStrings...)
-	return append(new, with...)
+// firstSameArch returns the indexes of the first pair of objects which have the same architecture.
+func firstSameArch[T lmacho.Object](objects []T) (int, int, bool) {
+	return firstSamePair(len(objects), func(i int) (lmacho.Cpu, lmacho.SubCpu) {
+		return objects[i].CPU(), objects[i].SubCPU()
+	})
 }
 
-func cpuStrings[T lmacho.Object](objects []T) (cpuStrings []string) {
-	ret := make([]string, len(objects))
-	for i := 0; i < len(objects); i++ {
-		ret[i] = objects[i].CPUString()
+// firstSamePair returns the indexes of the first pair of n architectures which are the same.
+func firstSamePair(n int, archAt func(i int) (lmacho.Cpu, lmacho.SubCpu)) (int, int, bool) {
+	for i := 0; i < n; i++ {
+		ci, si := archAt(i)
+		for j := i + 1; j < n; j++ {
+			if cj, sj := archAt(j); lmacho.SameArch(ci, si, cj, sj) {
+				return i, j, true
+			}
+		}
 	}
-	return ret
+	return 0, 0, false
 }
 
-func contains[T lmacho.Object](objects []T, in ...T) bool {
-	cpuStrings := cpuStrings(in)
-	return len(extract(objects, cpuStrings...)) == len(in)
+// validateArchFlags checks that the flags are known and not specified multiple times.
+// dupErr formats the error for flags[i] and flags[j] which are the same architecture.
+func validateArchFlags(flags []string, dupErr func(i, j int) error) error {
+	cpus := make([]lmacho.Cpu, len(flags))
+	subs := make([]lmacho.SubCpu, len(flags))
+	for i, f := range flags {
+		cpu, sub, err := archFlag(f)
+		if err != nil {
+			return err
+		}
+		cpus[i], subs[i] = cpu, sub
+	}
+	if i, j, ok := firstSamePair(len(flags), func(i int) (lmacho.Cpu, lmacho.SubCpu) { return cpus[i], subs[i] }); ok {
+		return dupErr(i, j)
+	}
+	return nil
 }
 
 func updateAlignBit(arches []Arch, segAligns []*SegAlignInput) error {
@@ -74,39 +102,39 @@ func updateAlignBit(arches []Arch, segAligns []*SegAlignInput) error {
 		return fmt.Errorf("segalign %s specified multiple times", *dup)
 	}
 
-	// make a map to lookup a fatArch early
-	fam := make(map[string]Arch)
-	for i := range arches {
-		fam[arches[i].CPUString()] = arches[i]
-	}
-
 	for _, a := range segAligns {
-		origHex := a.AlignHex
-		if strings.HasPrefix(a.AlignHex, "0x") || strings.HasPrefix(a.AlignHex, "0X") {
-			a.AlignHex = a.AlignHex[2:]
+		alignHex := a.AlignHex
+		if strings.HasPrefix(alignHex, "0x") || strings.HasPrefix(alignHex, "0X") {
+			alignHex = alignHex[2:]
 		}
-		align, err := strconv.ParseInt(a.AlignHex, 16, 64)
+		align, err := strconv.ParseUint(alignHex, 16, 64)
 		if err != nil {
-			return fmt.Errorf("segalign %s not a proper hexadecimal number: %w", origHex, err)
+			return fmt.Errorf("segalign %s not a proper hexadecimal number: %w", a.AlignHex, err)
 		}
 
-		if align == 0 || (align != 1 && (align%2) != 0) {
-			return fmt.Errorf("segalign %s (hex) must be a non-zero power of two", a.AlignHex)
+		if align == 0 || align&(align-1) != 0 {
+			return fmt.Errorf("segalign %s (hex) must be a non-zero power of two", alignHex)
 		}
 
 		// https://github.com/apple-oss-distributions/cctools/blob/cctools-973.0.1/misc/lipo.c#LL74C42-L74C47
-		maxSectAlign, _ := strconv.ParseInt("8000", 16, 64) // 0x8000 =  2^15
+		const maxSectAlign = 1 << lmacho.AlignBitMax // 0x8000
 		if align > maxSectAlign {
-			return fmt.Errorf("segalign %s (hex) must equal to or less than %x (hex)", a.AlignHex, maxSectAlign)
+			return fmt.Errorf("segalign %s (hex) must equal to or less than %x (hex)", alignHex, maxSectAlign)
 		}
 
-		arch, found := fam[a.Arch]
-		if !found {
+		var arch Arch
+		for i := range arches {
+			if matchArch(arches[i], a.Arch) {
+				arch = arches[i]
+				break
+			}
+		}
+		if arch == nil {
 			return fmt.Errorf("segalign %s specified but resulting fat file does not contain that architecture", a.Arch)
 		}
 
 		// update align bit
-		alignBit := uint32(math.Log2(float64(align)))
+		alignBit := uint32(bits.TrailingZeros64(align))
 		arch.UpdateAlign(alignBit)
 	}
 
@@ -129,15 +157,13 @@ func inspect(p string) (inspectType, error) {
 	}
 	defer f.Close()
 
-	baseErr := fmt.Errorf("can't figure out the architecture type of: %s", p)
-	inspectedErrs := []error{}
-
 	buf := make([]byte, 40)
-	if _, err := f.Read(buf); err != nil {
-		return inspectUnknown, errors.Join(baseErr, errors.New("cannot read first 40 bytes"))
+	n, err := f.Read(buf)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return inspectUnknown, err
 	}
 
-	_, err = lmacho.NewFatIter(bytes.NewReader(buf))
+	_, err = lmacho.NewFatIter(bytes.NewReader(buf[:n]))
 	if err == nil {
 		return inspectFat, nil
 	}
@@ -145,13 +171,10 @@ func inspect(p string) (inspectType, error) {
 		return inspectThin, nil
 	}
 
-	inspectedErrs = append(inspectedErrs, err)
-
-	_, err = ar.NewIter(bytes.NewReader(buf))
+	_, err = ar.NewIter(bytes.NewReader(buf[:n]))
 	if err == nil {
 		return inspectArchive, nil
 	}
 
-	inspectedErrs = append(inspectedErrs, err)
-	return inspectUnknown, errors.Join(baseErr, errors.Join(inspectedErrs...))
+	return inspectUnknown, &unknownFileError{path: p}
 }

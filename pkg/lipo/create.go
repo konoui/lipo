@@ -1,9 +1,8 @@
 package lipo
 
 import (
-	"debug/macho"
 	"errors"
-	"fmt"
+	"io"
 	"os"
 
 	"github.com/konoui/lipo/pkg/lmacho"
@@ -17,11 +16,12 @@ func (l *Lipo) Create() error {
 		return errNoInput
 	}
 
-	arches, err := OpenArches(archInputs)
+	arches, fat64, err := openArches(archInputs, l.fat64)
 	if err != nil {
 		return err
 	}
 	defer close(arches...)
+	fat64 = fat64 || autoFat64(arches)
 
 	if err := updateAlignBit(arches, l.segAligns); err != nil {
 		return err
@@ -34,7 +34,7 @@ func (l *Lipo) Create() error {
 		return err
 	}
 
-	return createFatBinary(l.out, arches, perm, l.fat64, l.hideArm64)
+	return createFatBinary(l.out, arches, perm, fat64, l.hideArm64)
 }
 
 func createFatBinary[T Arch](path string, arches []T, perm os.FileMode, fat64 bool, hideARM64 bool) error {
@@ -42,37 +42,8 @@ func createFatBinary[T Arch](path string, arches []T, perm os.FileMode, fat64 bo
 		return errors.New("no inputs would result in an empty fat file")
 	}
 
-	if hideARM64 {
-		for _, obj := range arches {
-			if obj.Type() == macho.TypeObj {
-				return fmt.Errorf("hideARM64 specified but thin file %s is not of type MH_EXECUTE", obj.Name())
-			}
-		}
-	}
-
-	out, err := createTemp(path)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	if err := lmacho.CreateFat(out, arches, fat64, hideARM64); err != nil {
-		return err
-	}
-
-	if err := out.Chmod(perm); err != nil {
-		return err
-	}
-
-	if err := out.Sync(); err != nil {
-		return err
-	}
-
-	// close before rename
-	if err := out.Close(); err != nil {
-		return err
-	}
-
-	// atomic operation
-	return os.Rename(out.Name(), path)
+	// -hideARM64 is validated by lmacho.CreateFat
+	return writeAtomic(path, perm, func(w io.Writer) error {
+		return lmacho.CreateFat(w, arches, fat64, hideARM64)
+	})
 }

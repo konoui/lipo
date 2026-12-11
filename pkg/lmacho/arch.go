@@ -3,8 +3,10 @@ package lmacho
 import (
 	"debug/macho"
 	"fmt"
+	"math"
+	"math/bits"
 
-	"github.com/konoui/go-qsort"
+	"github.com/konoui/lipo/internal/qsort"
 )
 
 const (
@@ -30,19 +32,12 @@ func SegmentAlignBit(f *macho.File) uint32 {
 	return cur
 }
 
+// GuessAlignBit guesses the alignment from the lowest set bit of addr.
 func GuessAlignBit(addr uint64, min, max uint32) uint32 {
-	segAlign := uint64(1)
-	align := uint32(0)
 	if addr == 0 {
 		return max
 	}
-	for {
-		segAlign <<= 1
-		align++
-		if (segAlign & addr) != 0 {
-			break
-		}
-	}
+	align := uint32(bits.TrailingZeros64(addr))
 
 	if align < min {
 		return min
@@ -71,17 +66,22 @@ func CmpArchFunc[T Object](i, j T) int {
 
 // sortArches sorts and update offset by `arches`
 func sortAndUpdateArches(arches []*FatArch, magic uint32) error {
-	qsort.Slice(arches, CmpArchFunc)
+	qsort.SortFunc(arches, CmpArchFunc)
 
 	// update offset
 	offset := FatHeaderSize() + FatArchHeaderSize(magic)*uint64(len(arches))
 	for i := range arches {
-		offset = align(offset, 1<<arches[i].Align())
-		arches[i].faHdr.Offset = offset
-		offset += arches[i].Size()
-		if magic == macho.MagicFat && !boundary32OK(offset) {
-			return fmt.Errorf("exceeds maximum 32 bit size. please handle it as fat64")
+		a := arches[i]
+		if magic == MagicFat && !boundary32OK(a.Size()) {
+			return fmt.Errorf("file too large to be in a fat file because the size field in struct fat_arch is only 32-bits and the size (%d) of %s exceeds that", a.Size(), a.name)
 		}
+		offset = align(offset, 1<<a.Align())
+		if magic == MagicFat && !boundary32OK(offset) {
+			return fmt.Errorf("fat file too large to be created because the offset field in struct fat_arch is only 32-bits and the offset (%d) for %s for architecture %s exceeds that",
+				offset, a.name, ArchNameFromTypes(a.CPU(), a.SubCPU()))
+		}
+		a.faHdr.Offset = offset
+		offset += a.Size()
 	}
 
 	return nil
@@ -105,8 +105,8 @@ func validateHideARM64Objects[T Object](objects []T, hideARM64 bool) error {
 		return nil
 	}
 	for _, obj := range objects {
-		if obj.Type() == macho.TypeObj {
-			return fmt.Errorf("hideARM64 specified but type is not MH_EXECUTE")
+		if obj.Type() != macho.TypeExec {
+			return fmt.Errorf("-hideARM64 specified but thin file %s is not of type MH_EXECUTE", objectName(obj))
 		}
 	}
 	return nil
@@ -127,5 +127,15 @@ func align(offset, v uint64) uint64 {
 }
 
 func boundary32OK(s uint64) (ok bool) {
-	return s < 1<<32
+	return s <= math.MaxUint32
+}
+
+func objectName(obj any) string {
+	if n, ok := obj.(interface{ Name() string }); ok {
+		return n.Name()
+	}
+	if fa, ok := obj.(*FatArch); ok {
+		return fa.name
+	}
+	return ""
 }

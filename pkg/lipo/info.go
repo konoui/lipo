@@ -4,48 +4,45 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/konoui/lipo/pkg/lmacho"
+	"github.com/konoui/lipo/pkg/util"
 )
 
-func (l *Lipo) Info(stdout, stderr io.Writer) {
+// Info writes architectures of inputs to w.
+func (l *Lipo) Info(w io.Writer) error {
 	if len(l.in) == 0 {
-		fmt.Fprintln(stderr, "fatal error: "+errNoInput.Error())
-		return
+		return errNoInput
 	}
 
-	fat := make([]string, 0, len(l.in))
-	thin := make([]string, 0, len(l.in))
-	for _, bin := range l.in {
-		v, typ, err := info(bin)
-		if err != nil {
-			fmt.Fprintln(stderr, err.Error())
-			return
-		}
-		if typ == inspectFat {
-			fat = append(fat, v)
-		} else {
-			thin = append(thin, v)
-		}
+	inputs, err := openInputs(l.in)
+	if err != nil {
+		return err
 	}
+	defer close(inputs...)
 
-	out := strings.Join(append(fat, thin...), "\n")
-	fmt.Fprintln(stdout, out)
+	var out strings.Builder
+	for _, in := range inputs {
+		if in.fat == nil {
+			continue
+		}
+		names := util.Map(in.fat.Arches, func(a Arch) string { return lmacho.PrintArch(a.CPU(), a.SubCPU()) })
+		fmt.Fprintf(&out, "Architectures in the fat file: %s are: %s\n", in.path, strings.Join(names, " "))
+	}
+	out.WriteString(nonFatLines(inputs))
+
+	_, err = io.WriteString(w, out.String())
+	return err
 }
 
-func info(bin string) (string, inspectType, error) {
-	arches, typ, err := archs(bin)
-	if err != nil {
-		return "", typ, err
+func nonFatLines(inputs []*inputFile) string {
+	var out strings.Builder
+	for _, in := range inputs {
+		if in.thin == nil {
+			continue
+		}
+		fmt.Fprintf(&out, "Non-fat file: %s is architecture: %s\n",
+			in.path, lmacho.ArchNameFromTypes(in.thin.CPU(), in.thin.SubCPU()))
 	}
-
-	v := strings.Join(arches, " ")
-	switch typ {
-	case inspectThin:
-		fallthrough
-	case inspectArchive:
-		return fmt.Sprintf("Non-fat file: %s is architecture: %s", bin, v), typ, nil
-	case inspectFat:
-		return fmt.Sprintf("Architectures in the fat file: %s are: %s", bin, v), typ, nil
-	default:
-		return "", inspectUnknown, fmt.Errorf("unexpected type: %d", typ)
-	}
+	return out.String()
 }

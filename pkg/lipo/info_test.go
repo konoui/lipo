@@ -17,7 +17,7 @@ func TestLipo_Info(t *testing.T) {
 		l := lipo.New(lipo.WithInputs(ins...))
 
 		stdout := &bytes.Buffer{}
-		l.Info(stdout, stdout)
+		l.Info(stdout)
 		got := stdout.String()
 
 		want := p.Info(t, ins...)
@@ -32,7 +32,7 @@ func TestLipo_Info(t *testing.T) {
 		l := lipo.New(lipo.WithInputs(ins...))
 
 		stdout := &bytes.Buffer{}
-		l.Info(stdout, stdout)
+		l.Info(stdout)
 		got := stdout.String()
 
 		want := p.Info(t, ins...)
@@ -47,7 +47,7 @@ func TestLipo_Info(t *testing.T) {
 		tl := testlipo.NewLipoBin(t)
 
 		stdout := &bytes.Buffer{}
-		l.Info(stdout, stdout)
+		l.Info(stdout)
 		got := stdout.String()
 
 		want := tl.Info(t, in)
@@ -60,10 +60,12 @@ func TestLipo_Info(t *testing.T) {
 	t.Run("invalid-archive-object", func(t *testing.T) {
 		in := "../ar/testdata/arm64-amd64-func12.a"
 		l := lipo.New(lipo.WithInputs(in))
-		stderr := &bytes.Buffer{}
-		l.Info(io.Discard, stderr)
+		err := l.Info(io.Discard)
+		if err == nil {
+			t.Fatal("want an error but got nil")
+		}
 
-		got := stderr.String()
+		got := err.Error()
 
 		tl := testlipo.NewLipoBin(t, testlipo.WithIgnoreErr(true))
 		want := tl.Info(t, in)

@@ -18,12 +18,12 @@ func (l *Lipo) Thin(arch string) error {
 	}
 
 	fatBin := l.in[0]
-	perm, err := perm(fatBin)
+	info, err := os.Stat(fatBin)
 	if err != nil {
 		return err
 	}
 
-	ff, err := OpenFatFile(fatBin)
+	ff, err := openFatInput(fatBin, "thin")
 	if err != nil {
 		return err
 	}
@@ -34,31 +34,20 @@ func (l *Lipo) Thin(arch string) error {
 		return fmt.Errorf("fat input file (%s) does not contain the specified architecture (%s) to thin it to", fatBin, arch)
 	}
 
-	return l.thin(perm, extracted[0])
+	if err := l.thin(permOf(info), extracted[0]); err != nil {
+		return err
+	}
+
+	// apple lipo keeps the access and modification times of the input for -thin
+	atime, mtime := fileTimes(info)
+	return os.Chtimes(l.out, atime, mtime)
 }
 
 func (l *Lipo) thin(perm os.FileMode, arch Arch) error {
-	out, err := createTemp(l.out)
-	if err != nil {
-		return err
-	}
-
-	if _, err := io.CopyN(out, arch, int64(arch.Size())); err != nil {
-		return fmt.Errorf("error write binary data: %w", err)
-	}
-
-	if err := out.Chmod(perm); err != nil {
-		return err
-	}
-
-	if err := out.Sync(); err != nil {
-		return err
-	}
-
-	// close before rename
-	if err := out.Close(); err != nil {
-		return err
-	}
-
-	return os.Rename(out.Name(), l.out)
+	return writeAtomic(l.out, perm, func(w io.Writer) error {
+		if _, err := io.CopyN(w, arch, int64(arch.Size())); err != nil {
+			return fmt.Errorf("error write binary data: %w", err)
+		}
+		return nil
+	})
 }
