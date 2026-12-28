@@ -91,7 +91,10 @@ func validateFatHeader(p string, hdr lmacho.FatHeader, size uint64) error {
 func validateFatArches(p string, arches []*lmacho.FatArch, size uint64) error {
 	for _, a := range arches {
 		sub := a.SubCPU() & ^lmacho.MaskSubCpuType
-		if a.Offset()+a.Size() > size {
+		// Check offset+size without overflowing uint64. For fat64 both fields
+		// are 64-bit and attacker-controlled, so a plain a.Offset()+a.Size()
+		// can wrap around and slip past the end-of-file guard.
+		if a.Offset() > size || a.Size() > size-a.Offset() {
 			return fmt.Errorf("truncated or malformed fat file (offset plus size of cputype (%d) cpusubtype (%d) extends past the end of the file) %s",
 				int32(a.CPU()), sub, p)
 		}
