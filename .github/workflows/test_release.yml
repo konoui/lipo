@@ -7,8 +7,8 @@ jobs:
   test:
     runs-on: macos-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-go@v5
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v7
       with:
         go-version-file: "go.mod"
     - name: lint
@@ -25,8 +25,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-go@v5
+    - uses: actions/checkout@v7
+    - uses: actions/setup-go@v7
       with:
         go-version-file: "go.mod"
     - name: test
@@ -40,17 +40,25 @@ jobs:
     name: goreleaser
     needs: [test, test_on_non_macos]
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write # create a release
+      id-token: write # request a signing certificate from Sigstore
+      attestations: write # store the attestations
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
-    - uses: actions/setup-go@v5
+    - uses: actions/setup-go@v7
       with:
         go-version-file: "go.mod"
     - name: Run GoReleaser
-      uses: goreleaser/goreleaser-action@v6
+      uses: goreleaser/goreleaser-action@v7
       with:
         version: "~> v2"
         args: release --clean
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Attest release artifacts
+      uses: actions/attest@v4
+      with:
+        subject-checksums: ./dist/lipo_checksums.txt

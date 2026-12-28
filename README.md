@@ -31,6 +31,12 @@ $ chmod +x /tmp/lipo
 $ sudo mv /tmp/lipo /usr/local/bin
 ```
 
+Releases after v0.11.0 have [artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations). You can verify that a downloaded file was built by this repository's workflow with [GitHub CLI](https://cli.github.com/).
+
+```
+$ gh attestation verify /usr/local/bin/lipo --repo konoui/lipo
+```
+
 #### Install with `go install`
 
 ```
